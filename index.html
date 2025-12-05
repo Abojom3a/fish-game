@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سيد المحيط: الإصدار النهائي</title>
+  <style>
+    /* --- التنسيقات العامة (CSS) --- */
+    :root { --primary: #00d2ff; --danger: #ff4444; --success: #00e676; --dark: #0a1929; }
+    
+    body {
+      margin: 0; overflow: hidden; direction: rtl;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #000; user-select: none;
+      cursor: crosshair;
+    }
+    
+    canvas { display: block; }
+
+    /* --- واجهة المستخدم (UI) --- */
+    .ui-layer {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; display: flex; flex-direction: column; z-index: 10;
+    }
+    .interactive { pointer-events: auto; }
+
+    /* الشريط العلوي */
+    .hud {
+      display: flex; justify-content: space-between; align-items: center;
+      background: rgba(10, 25, 41, 0.85); color: white;
+      padding: 15px 30px; border-bottom: 1px solid rgba(255,255,255,0.1);
+      backdrop-filter: blur(10px); box-shadow: 0 5px 20px rgba(0,0,0,0.5);
+    }
+    
+    .stat { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .stat span { color: var(--primary); font-family: monospace; font-size: 22px; }
+
+    /* الأزرار */
+    .btn {
+      background: linear-gradient(135deg, var(--primary), #0077ea);
+      border: none; color: white; padding: 10px 24px; border-radius: 50px;
+      font-weight: bold; cursor: pointer; transition: all 0.2s;
+      box-shadow: 0 4px 15px rgba(0, 210, 255, 0.3); text-transform: uppercase;
+    }
+    .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(0, 210, 255, 0.5); }
+    .btn:active { transform: scale(0.95); }
+    .btn-danger { background: linear-gradient(135deg, var(--danger), #c62828); box-shadow: 0 4px 15px rgba(255, 68, 68, 0.3); }
+
+    /* القوائم المنبثقة */
+    .overlay {
+      position: absolute; inset: 0; background: rgba(0, 5, 10, 0.92);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      z-index: 100; color: white; opacity: 1; transition: opacity 0.3s;
+    }
+    .hidden { opacity: 0; pointer-events: none; display: none !important; }
+
+    .card {
+      background: rgba(20, 30, 40, 0.95); padding: 40px; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.1); text-align: center;
+      box-shadow: 0 0 50px rgba(0, 210, 255, 0.1); max-width: 500px; width: 90%;
+      animation: float 3s ease-in-out infinite;
+    }
+
+    @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+
+    h1 { font-size: 48px; margin: 0 0 20px; background: linear-gradient(to right, #fff, var(--primary)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    p { color: #8899a6; font-size: 18px; line-height: 1.6; margin-bottom: 30px; }
+
+    /* المتجر */
+    .shop-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin: 20px 0; }
+    .shop-item {
+      background: rgba(255,255,255,0.05); padding: 15px; border-radius: 12px;
+      cursor: pointer; border: 1px solid transparent; transition: 0.2s;
+    }
+    .shop-item:hover { border-color: var(--primary); background: rgba(0, 210, 255, 0.1); }
+    .shop-item h3 { font-size: 16px; margin: 5px 0; }
+    .cost { color: gold; font-size: 14px; display: block; margin-top: 5px; }
+
+    /* شريط المهارة */
+    #dash-bar-container { width: 150px; height: 10px; background: #333; border-radius: 5px; overflow: hidden; margin-top: 5px; }
+    #dash-bar { width: 100%; height: 100%; background: var(--success); transition: width 0.1s; }
+
+  </style>
+</head>
+<body>
+
+  <canvas id="game"></canvas>
+
+  <div id="game-ui" class="ui-layer hidden">
+    <div class="hud interactive">
+      <div style="display:flex; gap:30px;">
+        <div class="stat">⭐ المستوى: <span id="ui-level">1</span></div>
+        <div class="stat">💎 النقاط: <span id="ui-score">0</span></div>
+        <div class="stat">
+            ⚡ الطاقة: 
+            <div id="dash-bar-container"><div id="dash-bar"></div></div>
+        </div>
+      </div>
+      <div style="display:flex; gap:15px; align-items:center;">
+        <div class="stat" style="color:var(--danger)">❤ <span id="ui-hp">3</span></div>
+        <button class="btn interactive" onclick="openShop()">🛒 المتجر (P)</button>
+        <button class="btn btn-danger interactive" onclick="togglePause()">⏸</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="start-screen" class="overlay">
+    <div class="card">
+      <h1>سيد المحيط</h1>
+      <p>
+        قانون المحيط: <b>الكبير يأكل الصغير</b>.<br><br>
+        🟢 دائرة خضراء = طعام لذيذ<br>
+        🔴 دائرة حمراء = هروب فوري<br>
+        اضغط <b>Space</b> للسرعة القصوى!
+      </p>
+      <button class="btn" style="padding: 15px 40px; font-size: 20px;" onclick="startGame()">ابدأ الغوص</button>
+    </div>
+  </div>
+
+  <div id="pause-screen" class="overlay hidden">
+    <div class="card" style="border-color: var(--danger);">
+      <h1>استراحة محارب</h1>
+      <button class="btn" onclick="togglePause()">استكمال</button>
+      <button class="btn btn-danger" style="margin-top:10px" onclick="location.reload()">خروج</button>
+    </div>
+  </div>
+
+  <div id="shop-screen" class="overlay hidden">
+    <div class="card interactive" style="max-width: 600px;">
+      <h2>متجر التطور</h2>
+      <p>نقاطك المتاحة: <span id="shop-points" style="color:var(--primary)">0</span></p>
+      
+      <div class="shop-grid">
+        <div class="shop-item" onclick="buy('speed')">
+          <div style="font-size:30px">🚀</div>
+          <h3>سرعة الحركة</h3>
+          <span class="cost">15 نقطة</span>
+        </div>
+        <div class="shop-item" onclick="buy('size')">
+          <div style="font-size:30px">💪</div>
+          <h3>زيادة الحجم</h3>
+          <span class="cost">25 نقطة</span>
+        </div>
+        <div class="shop-item" onclick="buy('heal')">
+          <div style="font-size:30px">❤</div>
+          <h3>علاج الجروح</h3>
+          <span class="cost">30 نقطة</span>
+        </div>
+      </div>
+      <button class="btn btn-danger" onclick="closeShop()">إغلاق</button>
+    </div>
+  </div>
+
+  <div id="game-over" class="overlay hidden">
+    <div class="card" style="border-color: red;">
+      <h1 style="color:var(--danger)">انتهت اللعبة!</h1>
+      <p>لقد أصبحت وجبة لسمكة أكبر.</p>
+      <p>النقاط النهائية: <span id="final-score" style="color:white; font-weight:bold;"></span></p>
+      <button class="btn" onclick="startGame()">حاول مجدداً</button>
+    </div>
+  </div>
+
+  <script>
+    // --- إعداد المحرك ---
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    let width, height;
+
+    const resize = () => { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; };
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- نظام الصوت (Web Audio API) ---
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let actx = new AudioCtx();
+    
+    const playSound = (type) => {
+        if(actx.state === 'suspended') actx.resume();
+        const osc = actx.createOscillator();
+        const gain = actx.createGain();
+        osc.connect(gain); gain.connect(actx.destination);
+        const t = actx.currentTime;
+
+        if (type === 'eat') {
+            osc.frequency.setValueAtTime(600, t);
+            osc.frequency.exponentialRampToValueAtTime(1000, t + 0.1);
+            gain.gain.setValueAtTime(0.1, t);
+            gain.gain.linearRampToValueAtTime(0, t + 0.1);
+            osc.start(t); osc.stop(t + 0.1);
+        } else if (type === 'dash') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(200, t);
+            osc.frequency.linearRampToValueAtTime(100, t + 0.2);
+            gain.gain.setValueAtTime(0.2, t);
+            gain.gain.linearRampToValueAtTime(0, t + 0.2);
+            osc.start(t); osc.stop(t + 0.2);
+        } else if (type === 'hit') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(100, t);
+            osc.frequency.exponentialRampToValueAtTime(50, t + 0.3);
+            gain.gain.setValueAtTime(0.3, t);
+            gain.gain.linearRampToValueAtTime(0, t + 0.3);
+            osc.start(t); osc.stop(t + 0.3);
+        }
+    };
+
+    // --- متغيرات اللعبة ---
+    let state = "MENU"; // MENU, PLAY, PAUSE, SHOP, OVER
+    let frame = 0;
+    let score = 0;
+    let level = 1;
+    let nextLevelScore = 50;
+    let shake = 0;
+    
+    // إدخال
+    let mouse = { x: width/2, y: height/2 };
+    let keys = {};
+
+    // كائنات
+    let player = {
+        x: width/2, y: height/2,
+        size: 20, baseSpeed: 4, speed: 4,
+        hp: 3, maxHp: 3,
+        dash: 100, maxDash: 100,
+        angle: 0,
+        invincible: 0
+    };
+    
+    let foods = [];
+    let enemies = [];
+    let particles = [];
+    let bubbles = [];
+
+    // --- التهيئة ---
+    const initGame = () => {
+        player.x = width/2; player.y = height/2;
+        player.size = 20; player.hp = 3; player.baseSpeed = 4;
+        player.dash = 100; player.invincible = 200; // حماية البداية
+        score = 0; level = 1; nextLevelScore = 50;
+        foods = []; enemies = []; particles = [];
+        
+        // خلفية الفقاعات
+        bubbles = Array.from({length: 50}, () => ({
+            x: Math.random()*width, y: Math.random()*height,
+            r: Math.random()*4+1, s: Math.random()*0.5+0.2
+        }));
+    };
+
+    // --- المدخلات ---
+    document.addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+    document.addEventListener("mousedown", () => keys.space = true);
+    document.addEventListener("mouseup", () => keys.space = false);
+    document.addEventListener("keydown", e => {
+        if(e.code === "Space") keys.space = true;
+        if(e.code === "Escape") togglePause();
+        if(e.key.toLowerCase() === "p") openShop();
+    });
+    document.addEventListener("keyup", e => { if(e.code === "Space") keys.space = false; });
+
+    // --- المنطق الأساسي ---
+    const startGame = () => {
+        initGame();
+        state = "PLAY";
+        document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden'));
+        document.getElementById('game-ui').classList.remove('hidden');
+        loop();
+    };
+
+    const togglePause = () => {
+        if(state === "PLAY") {
+            state = "PAUSE";
+            document.getElementById('pause-screen').classList.remove('hidden');
+        } else if (state === "PAUSE") {
+            state = "PLAY";
+            document.getElementById('pause-screen').classList.add('hidden');
+            loop();
+        }
+    };
+
+    const openShop = () => {
+        if(state === "OVER") return;
+        state = "SHOP";
+        document.getElementById('shop-points').innerText = score;
+        document.getElementById('shop-screen').classList.remove('hidden');
+    };
+
+    const closeShop = () => {
+        state = "PLAY";
+        document.getElementById('shop-screen').classList.add('hidden');
+        loop();
+    };
+
+    const buy = (type) => {
+        if(type === 'speed' && score >= 15) { score-=15; player.baseSpeed+=0.5; }
+        else if(type === 'size' && score >= 25) { score-=25; player.size+=5; }
+        else if(type === 'heal' && score >= 30 && player.hp < player.maxHp) { score-=30; player.hp++; }
+        document.getElementById('shop-points').innerText = score;
+        updateUI();
+    };
+
+    // --- حلقة اللعبة ---
+    const loop = () => {
+        if(state !== "PLAY") return;
+        frame++;
+        
+        // 1. التحديث
+        updatePlayer();
+        updateEntities();
+        spawnLogic();
+        
+        // 2. الرسم
+        draw();
+
+        requestAnimationFrame(loop);
+    };
+
+    // --- التحديثات ---
+    const updatePlayer = () => {
+        // الزاوية
+        let dx = mouse.x - player.x;
+        let dy = mouse.y - player.y;
+        player.angle = Math.atan2(dy, dx);
+        
+        // الاندفاع (Dash)
+        let currentSpeed = player.baseSpeed;
+        if(keys.space && player.dash > 0) {
+            currentSpeed *= 2; // سرعة مضاعفة
+            player.dash -= 2;
+            createParticle(player.x, player.y, "#fff", 1); // ذيل فقاعات
+            if(frame % 5 === 0) playSound('dash');
+        } else if (player.dash < player.maxDash) {
+            player.dash += 0.5;
+        }
+
+        // الحركة
+        if(Math.hypot(dx, dy) > 10) {
+            player.x += Math.cos(player.angle) * currentSpeed;
+            player.y += Math.sin(player.angle) * currentSpeed;
+        }
+        
+        // الحدود
+        player.x = Math.max(player.size, Math.min(width-player.size, player.x));
+        player.y = Math.max(player.size, Math.min(height-player.size, player.y));
+
+        if(player.invincible > 0) player.invincible--;
+    };
+
+    const spawnLogic = () => {
+        // طعام
+        if(foods.length < 50) {
+            foods.push({
+                x: Math.random()*width, y: Math.random()*height,
+                size: Math.random()*3+3, color: `hsl(${Math.random()*60+40}, 100%, 60%)`,
+                offset: Math.random() * Math.PI
+            });
+        }
+        
+        // أعداء (نظام الصعوبة المتدرج)
+        let maxEnemies = 3 + level * 2;
+        let spawnRate = 0.01 + (level * 0.002);
+        
+        if(enemies.length < maxEnemies && Math.random() < spawnRate) {
+            let side = Math.floor(Math.random()*4);
+            let ex, ey;
+            if(side===0) { ex=Math.random()*width; ey=-100; }
+            else if(side===1) { ex=width+100; ey=Math.random()*height; }
+            else if(side===2) { ex=Math.random()*width; ey=height+100; }
+            else { ex=-100; ey=Math.random()*height; }
+
+            // حجم العدو (أذكى: في البداية أصغر منك غالباً)
+            let eSize;
+            if(level === 1) eSize = Math.max(10, player.size - 5 + (Math.random()*20 - 15));
+            else eSize = player.size + (Math.random() * 50 - 20) + (level * 2);
+
+            enemies.push({
+                x: ex, y: ey,
+                size: Math.max(10, eSize),
+                speed: (Math.random() * 2 + 1) + (level * 0.1),
+                angle: 0,
+                color: Math.random() > 0.5 ? '#ff4444' : '#ff9800'
+            });
+        }
+    };
+
+    const updateEntities = () => {
+        // الطعام
+        foods.forEach((f, i) => {
+            if(Math.hypot(player.x - f.x, player.y - f.y) < player.size + f.size) {
+                score++;
+                player.dash = Math.min(player.maxDash, player.dash + 5); // أكل الطعام يعيد الطاقة
+                createParticle(f.x, f.y, f.color, 5);
+                playSound('eat');
+                foods.splice(i, 1);
+                
+                // رفع المستوى
+                if(score >= nextLevelScore) {
+                    level++;
+                    nextLevelScore += level * 50;
+                    player.invincible = 100;
+                    createParticle(player.x, player.y, "#fff", 30);
+                }
+                updateUI();
+            }
+        });
+
+        // الأعداء
+        enemies.forEach((e, i) => {
+            let dx = player.x - e.x;
+            let dy = player.y - e.y;
+            e.angle = Math.atan2(dy, dx);
+            e.x += Math.cos(e.angle) * e.speed;
+            e.y += Math.sin(e.angle) * e.speed;
+
+            let dist = Math.hypot(dx, dy);
+            let canEat = player.size >= e.size;
+
+            if(dist < player.size + e.size - 5) {
+                if(canEat) {
+                    // أكل العدو
+                    score += 10;
+                    player.size += 1; // زيادة الحجم
+                    createParticle(e.x, e.y, "#00ff00", 15);
+                    playSound('eat');
+                    enemies.splice(i, 1);
+                } else if(player.invincible <= 0) {
+                    // تلقي الضرر
+                    player.hp--;
+                    player.invincible = 120;
+                    shake = 20; // اهتزاز الشاشة
+                    createParticle(player.x, player.y, "#ff0000", 20);
+                    playSound('hit');
+                    
+                    // دفع للخلف
+                    player.x -= Math.cos(e.angle) * 150;
+                    player.y -= Math.sin(e.angle) * 150;
+
+                    if(player.hp <= 0) {
+                        state = "OVER";
+                        document.getElementById('final-score').innerText = score;
+                        document.getElementById('game-ui').classList.add('hidden');
+                        document.getElementById('game-over').classList.remove('hidden');
+                    }
+                }
+                updateUI();
+            }
+        });
+
+        // الجزيئات
+        for(let i=particles.length-1; i>=0; i--) {
+            let p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.life -= 0.05;
+            if(p.life <= 0) particles.splice(i, 1);
+        }
+    };
+
+    // --- الرسم ---
+    const draw = () => {
+        // تأثير الاهتزاز
+        ctx.save();
+        if(shake > 0) {
+            ctx.translate((Math.random()-0.5)*shake, (Math.random()-0.5)*shake);
+            shake *= 0.9;
+        }
+
+        // 1. الخلفية (تدرج لوني عميق)
+        let grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, "#001e3b");
+        grad.addColorStop(1, "#000510");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+
+        // أشعة الشمس
+        ctx.save();
+        ctx.translate(width/2, -100);
+        ctx.rotate(frame * 0.001);
+        for(let i=0; i<8; i++) {
+            ctx.rotate(Math.PI/4);
+            ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(-50, height*1.5);
+            ctx.lineTo(50, height*1.5);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // الفقاعات
+        ctx.fillStyle = "rgba(255,255,255,0.05)";
+        bubbles.forEach(b => {
+            b.y -= b.s; if(b.y < -10) b.y = height;
+            ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI*2); ctx.fill();
+        });
+
+        // الطعام
+        foods.forEach(f => {
+            let pulse = Math.sin(frame * 0.1 + f.offset) * 2;
+            ctx.shadowBlur = 10; ctx.shadowColor = f.color;
+            ctx.fillStyle = f.color;
+            ctx.beginPath(); ctx.arc(f.x, f.y, f.size + pulse, 0, Math.PI*2); ctx.fill();
+            ctx.shadowBlur = 0;
+        });
+
+        // الأعداء
+        enemies.forEach(e => {
+            let canEat = player.size >= e.size;
+            drawFish(e.x, e.y, e.size, e.angle, canEat ? '#4caf50' : '#f44336', true, canEat);
+        });
+
+        // اللاعب
+        if(player.invincible % 10 < 5) { // وميض عند الحماية
+            drawFish(player.x, player.y, player.size, player.angle, '#00d2ff', false, false);
+        }
+
+        // الجزيئات
+        particles.forEach(p => {
+            ctx.fillStyle = p.c; ctx.globalAlpha = p.life;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        ctx.restore();
+    };
+
+    // --- وظيفة رسم السمكة المتقدمة ---
+    const drawFish = (x, y, size, angle, color, isEnemy, canEat) => {
+        ctx.save();
+        ctx.translate(x, y);
+        if(Math.abs(angle) > Math.PI/2) ctx.scale(1, -1);
+        ctx.rotate(angle);
+
+        // مؤشر الخطر (للأعداء)
+        if(isEnemy) {
+            ctx.strokeStyle = canEat ? "rgba(0,255,0,0.4)" : "rgba(255,0,0,0.4)";
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(0, 0, size + 15 + Math.sin(frame*0.2)*2, 0, Math.PI*2); ctx.stroke();
+        }
+
+        // حركة الذيل
+        let tailWag = Math.sin(frame * (isEnemy ? 0.2 : 0.4)) * 5;
+
+        // الجسم
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size, size/1.6, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        // الذيل المتحرك
+        ctx.beginPath();
+        ctx.moveTo(-size/1.5, 0);
+        ctx.lineTo(-size*1.8, -size/1.2 + tailWag);
+        ctx.lineTo(-size*1.8, size/1.2 + tailWag);
+        ctx.fill();
+
+        // الزعنفة الجانبية
+        ctx.fillStyle = "rgba(0,0,0,0.2)";
+        ctx.beginPath();
+        ctx.ellipse(0, size/3, size/3, size/6, Math.PI/4, 0, Math.PI*2);
+        ctx.fill();
+
+        // العين
+        ctx.fillStyle = "white";
+        ctx.beginPath(); ctx.arc(size/2.5, -size/5, size/4, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "black";
+        ctx.beginPath(); ctx.arc(size/2.5 + size/10, -size/5, size/8, 0, Math.PI*2); ctx.fill();
+
+        // لمعة الجسم
+        ctx.fillStyle = "rgba(255,255,255,0.15)";
+        ctx.beginPath();
+        ctx.ellipse(0, -size/4, size/1.5, size/4, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        ctx.restore();
+    };
+
+    const createParticle = (x, y, color, count) => {
+        for(let i=0; i<count; i++) {
+            particles.push({
+                x: x, y: y,
+                vx: (Math.random()-0.5)*8, vy: (Math.random()-0.5)*8,
+                life: 1.0, size: Math.random()*4+2, c: color
+            });
+        }
+    };
+
+    const updateUI = () => {
+        document.getElementById('ui-score').innerText = score;
+        document.getElementById('ui-level').innerText = level;
+        document.getElementById('ui-hp').innerText = player.hp;
+        document.getElementById('dash-bar').style.width = player.dash + "%";
+    };
+
+  </script>
+</body>
+</html>
